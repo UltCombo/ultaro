@@ -205,6 +205,7 @@ Name[zh_TW]=Breeze Dark
 shadeSortColumn=true
 
 [KDE]
+DndBehavior=MoveIfSameDevice
 LookAndFeelPackage=org.kde.breezedark.desktop
 WheelScrollLines=4
 contrast=4
