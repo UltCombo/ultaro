@@ -51,6 +51,9 @@ gsettings set org.gnome.desktop.interface icon-theme 'breeze-dark'
 gsettings set org.gnome.desktop.interface cursor-theme 'Adwaita'
 gsettings set org.gnome.desktop.privacy remember-recent-files false
 gsettings set org.gnome.desktop.privacy recent-files-max-age 0
+gsettings set org.gnome.desktop.sound event-sounds false
+gsettings set org.gnome.desktop.sound input-feedback-sounds false
+gsettings set org.gnome.desktop.wm.preferences audible-bell false
 mkdir -p "$HOME/Pictures/Screenshots"
 
 # Don't suspend when lid is closed.
