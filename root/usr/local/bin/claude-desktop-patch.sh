@@ -87,6 +87,7 @@ cat > "$WORKDIR/css-patch.js" <<'JSEOF'
 }
 .dframe-chrome-bar { padding-right: 12px !important; }
 [data-disclaimer="true"], [data-disclaimer="true"] * { color: transparent !important; pointer-events: none !important; }
+.shrink-0[style*=titlebar-area-width] { display: none !important; }
 `;
 
     // Block Intercom via webRequest. (The app now refuses to start when
