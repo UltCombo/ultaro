@@ -56,6 +56,6 @@ URxvt.keysym.C-Right:  \033[1;5C
 URxvt.keysym.C-Up:     \033[1;5A
 URxvt.keysym.C-Down:   \033[1;5B
 URxvt.keysym.C-Delete: \033[3;5~
-URxvt.perl-ext-common: default,-selection,eval,matcher,vtwheel
+URxvt.perl-ext-common: default,-selection,-confirm-paste,eval,matcher,vtwheel
 URxvt.url-launcher: xdg-open
 URxvt.matcher.button: C1
