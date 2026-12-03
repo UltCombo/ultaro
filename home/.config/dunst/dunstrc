@@ -528,6 +528,24 @@
     # Icon for notifications with critical urgency
     default_icon = dialog-warning
 
+# Show volume/brightness/mic/powerprofile OSDs even when paused (DND).
+# Must come after the urgency_* rules, which would otherwise overwrite override_pause_level.
+[volume_bypass_pause]
+    stack_tag = "volume"
+    override_pause_level = 100
+
+[brightness_bypass_pause]
+    stack_tag = "brightness"
+    override_pause_level = 100
+
+[mic_bypass_pause]
+    stack_tag = "mic"
+    override_pause_level = 100
+
+[powerprofile_bypass_pause]
+    stack_tag = "powerprofile"
+    override_pause_level = 100
+
 [recovery]
     body = "RECOVERY:*"
     background = "#009000"
