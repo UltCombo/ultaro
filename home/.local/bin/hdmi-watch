@@ -1,30 +1,121 @@
 #!/bin/bash
-# Reacts to HDMI plug/unplug via X RandR events (NVIDIA doesn't emit udev events).
+# Reacts to HDMI plug/unplug (NVIDIA doesn't emit udev events): turns the
+# output on/off and moves the HDMI workspace to the internal display while
+# unplugged (i3's workspace-output assignment moves it back on replug).
 # Start it from i3: exec --no-startup-id ~/.local/bin/hdmi-watch
 
+INTERNAL=eDP-1-1
+EXTERNAL=HDMI-0
+HDMI_WS='5:HDMI'
+
+RUNDIR=${XDG_RUNTIME_DIR:-/tmp}
+LOG=$RUNDIR/hdmi-watch.log
+
+# The X server's log, where the NVIDIA driver records each time it checks a
+# monitor (system-wide, or in ~/.local/share/xorg for a rootless X server).
+display=${DISPLAY#*:}
+display=${display%%.*}
+XORG_LOG=$(ls -t "/var/log/Xorg.$display.log" "$HOME/.local/share/xorg/Xorg.$display.log" 2>/dev/null | head -n1)
+
+log() {
+    echo "$(date +%T.%3N) $*" >>"$LOG"
+}
+
+# "connected" alone isn't enough: when the cable is pulled out slowly, the
+# NVIDIA driver can keep reporting the output as connected without being able
+# to read the monitor's EDID, offering only fallback modes (1024x768
+# preferred). Treat that as unplugged.
 state() {
-    xrandr --query | grep -q "^HDMI-0 connected" && echo on || echo off
+    xrandr --query | awk -v out="$EXTERNAL" '
+        /^[^ ]/ { mine = ($1 == out); if (mine) connected = ($2 == "connected"); next }
+        mine && /\+/ { preferred = $1 }
+        END { print (connected && preferred != "" && preferred != "1024x768") ? "on" : "off" }'
+}
+
+i3_manages() {
+    i3-msg -t get_tree | jq -e --argjson w "$1" 'any(.. | objects; .window == $w)' >/dev/null
+}
+
+# The RuneScape client (Proton) withdraws its window the moment the monitor
+# it's on is unplugged, before we can react. That leaves $HDMI_WS empty, so
+# i3 destroys it. Map the window again; i3's assign rule puts it back on
+# $HDMI_WS.
+restore_runescape() {
+    local pid wid
+    pid=$(pgrep -x rs2client.exe) || return 0
+    for wid in $(xdotool search --all --pid "$pid" --name '^RuneScape$'); do
+        i3_manages "$wid" && continue
+        log "re-mapping hidden RuneScape window $wid"
+        xdotool windowmap "$wid"
+        for _ in $(seq 20); do
+            i3_manages "$wid" && break
+            sleep 0.1
+        done
+        i3-msg -q "[id=$wid] move container to workspace \"$HDMI_WS\""
+    done
+}
+
+# Move $HDMI_WS to the internal display (if it exists and isn't there yet),
+# keeping focus on whatever workspace was focused before.
+move_hdmi_ws_to_internal() {
+    local workspaces id focused
+    workspaces=$(i3-msg -t get_workspaces)
+    id=$(jq -r --arg ws "$HDMI_WS" --arg out "$INTERNAL" \
+        '.[] | select(.name == $ws and .output != $out) | .id' <<<"$workspaces")
+    [ -n "$id" ] || return 0
+    focused=$(jq -r '.[] | select(.focused) | .name' <<<"$workspaces")
+    log "moving $HDMI_WS to $INTERNAL"
+    i3-msg -q "[con_id=$id] move workspace to output $INTERNAL"
+    [ -n "$focused" ] && i3-msg -q "workspace --no-auto-back-and-forth \"$focused\""
 }
 
 apply() {
     if [ "$1" = on ]; then
-        xrandr --output HDMI-0 --auto --below eDP-1-1
+        xrandr --output "$EXTERNAL" --auto --below "$INTERNAL"
         feh --bg-scale /home/ult/workspace/ult/ultaro/images/wallpaper.jpg
     else
-        xrandr --output HDMI-0 --off
+        move_hdmi_ws_to_internal
+        xrandr --output "$EXTERNAL" --off
+        sleep 1 # let the game settle before showing its window again
+        restore_runescape
     fi
 }
 
 last=$(state)
+log "started (pid $$), $EXTERNAL $last"
 apply "$last"
 
-# Our own xrandr calls also emit RandR events, so only act when the
-# connection state actually changes.
-xev -root -event randr | grep --line-buffered '^RRNotify' | while read -r _; do
-    sleep 0.5
+# Things that make us re-check the connection state:
+# - RandR events (RRNotify, and RRScreenChangeNotify, which is all a replug
+#   produces when the driver kept the output "connected" across the unplug).
+# - The NVIDIA driver logging that it checked the monitor. A slow unplug or a
+#   replug after one can produce no RandR event at all; this log line is the
+#   only trace. Our own xrandr calls log these lines too (see below).
+{
+    xev -root -event randr | grep --line-buffered -E '^RR(Notify|ScreenChangeNotify) ' &
+    [ -n "$XORG_LOG" ] && tail -n0 -F "$XORG_LOG" 2>/dev/null |
+        grep --line-buffered -E 'NVIDIA\(GPU-[0-9]+\): .*: (dis)?connected$'
+} | while read -r _; do
+    # Triggers come in bursts; wait until it's over (and drop the rest of it).
+    while read -r -t 0.2 _; do :; done
     now=$(state)
+    # A slow unplug may fire its only trigger while the monitor can still be
+    # read, after which the driver keeps reporting the output as connected
+    # without further triggers. So after a trigger while on, re-check for a
+    # few seconds.
+    if [ "$last" = on ]; then
+        for _ in $(seq 10); do
+            [ "$now" = on ] || break
+            sleep 0.5
+            now=$(state)
+        done
+    fi
     if [ "$now" != "$last" ]; then
+        log "connection changed: $last -> $now"
         apply "$now"
         last=$now
     fi
+    # Drop the triggers our own xrandr calls just caused, so we don't keep
+    # re-triggering ourselves.
+    while read -r -t 0.5 _; do :; done
 done
